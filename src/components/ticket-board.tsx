@@ -70,6 +70,7 @@ type Technician = {
   id: string;
   full_name: string;
   subcontractor_id: string | null;
+  is_active: boolean;
 };
 
 type Customer = {
@@ -636,7 +637,9 @@ function AssignTeamForm({
   const [companyId, setCompanyId] = useState(currentSubcontractor ?? "");
   const [technicianId, setTechnicianId] = useState(currentTechnician ?? "");
   const availableTechnicians = technicians.filter(
-    (technician) => technician.subcontractor_id === companyId,
+    (technician) =>
+      technician.subcontractor_id === companyId &&
+      (technician.is_active || technician.id === currentTechnician),
   );
 
   return (
@@ -686,6 +689,7 @@ function AssignTeamForm({
           {availableTechnicians.map((technician) => (
             <option key={technician.id} value={technician.id}>
               {technician.full_name}
+              {!technician.is_active ? " (cuenta dada de baja)" : ""}
             </option>
           ))}
         </select>
@@ -723,7 +727,7 @@ function SubcontractorNote({
 
   return (
     <details className="subcontractor-note">
-      <summary>Notas de la subcontrata</summary>
+      <summary>Notas de la empresa</summary>
       {canEdit ? (
         <form action={formAction}>
           <input name="ticket_id" type="hidden" value={ticketId} />
@@ -752,7 +756,7 @@ function SubcontractorNote({
           )}
         </form>
       ) : (
-        <p>{note || "La subcontrata aún no ha añadido notas."}</p>
+        <p>{note || "La empresa aún no ha añadido notas."}</p>
       )}
     </details>
   );

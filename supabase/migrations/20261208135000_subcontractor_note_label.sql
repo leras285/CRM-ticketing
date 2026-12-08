@@ -35,7 +35,7 @@ begin
   values (
     ticket_id_input,
     auth.uid(),
-    'Nota de la subcontrata: ' || trim(note_input),
+    'Nota de la empresa: ' || trim(note_input),
     ticket_status_value,
     ticket_status_value
   );

@@ -17,8 +17,13 @@ export default function LoginPage() {
         <p className="muted">Accede para consultar tus tickets de servicio.</p>
         <form action={formAction} className="form-stack">
           <label>
-            Correo electrónico
-            <input autoComplete="email" name="email" required type="email" />
+            Usuario
+            <input
+              autoComplete="username"
+              name="username"
+              placeholder="prueba-probando"
+              required
+            />
           </label>
           <label>
             Contraseña
