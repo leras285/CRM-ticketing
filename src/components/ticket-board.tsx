@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   Building2,
   ClipboardList,
+  Mail,
   Search,
   UserRound,
 } from "lucide-react";
@@ -198,6 +199,7 @@ export default function TicketBoard({
   if (showWorkReport && selectedTicket) {
     return (
       <WorkReport
+        attachments={ticketAttachments}
         customer={selectedCustomer}
         onClose={() => setShowWorkReport(false)}
         ticket={selectedTicket}
@@ -459,37 +461,63 @@ export default function TicketBoard({
 }
 
 function WorkReport({
+  attachments,
   customer,
   onClose,
   ticket,
   updates,
 }: {
+  attachments: Attachment[];
   customer?: Customer;
   onClose: () => void;
   ticket: Ticket;
   updates: TicketUpdate[];
 }) {
-  const reportableUpdates = [...updates]
-    .sort((left, right) => left.created_at.localeCompare(right.created_at))
-    .filter(
+  const latestUpdate = [...updates]
+    .sort((left, right) => right.created_at.localeCompare(left.created_at))
+    .find(
       (update) =>
-        update.work_performed || update.parts_used || update.outcome,
+        update.work_performed ||
+        update.parts_used ||
+        update.outcome ||
+        update.pending_reason ||
+        update.signer_name ||
+        attachments.some(
+          (attachment) => attachment.ticket_update_id === update.id,
+        ),
     );
-  const pendingReason =
-    ticket.status === "pending"
-      ? [...updates]
-          .filter(
-            (update) =>
-              update.new_status === "pending" && update.pending_reason,
-          )
-          .sort((left, right) => right.created_at.localeCompare(left.created_at))[0]
-          ?.pending_reason
-      : null;
+  const unattachedPhotos = attachments.filter(
+    (attachment) =>
+      attachment.kind === "photo" && attachment.ticket_update_id === null,
+  );
+  const latestUpdateAttachments = latestUpdate
+    ? attachments.filter(
+        (attachment) => attachment.ticket_update_id === latestUpdate.id,
+      )
+    : [];
+  const latestPhotos = latestUpdateAttachments.filter(
+    (attachment) => attachment.kind === "photo",
+  );
+  const latestSignatures = latestUpdateAttachments.filter(
+    (attachment) => attachment.kind === "signature",
+  );
   const equipmentDetails = [
     ticket.machine_brand && ["Marca", ticket.machine_brand],
     ticket.machine_model && ["Modelo", ticket.machine_model],
     ticket.machine_serial && ["N.º de serie", ticket.machine_serial],
   ].filter((detail): detail is [string, string] => Boolean(detail));
+  const customerEmail = customer?.email?.trim();
+  const emailSubject = `Parte de trabajo ${ticket.reference}`;
+  const emailBody = [
+    `Hola${customer?.contact_name ? ` ${customer.contact_name}` : ""},`,
+    "",
+    `Te envío el parte de trabajo correspondiente al ticket ${ticket.reference}.`,
+    "",
+    `Solicitud: ${ticket.title}`,
+    "",
+    "Un saludo.",
+  ].join("\n");
+  const mailtoHref = `mailto:${customerEmail ?? ""}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBody)}`;
 
   return (
     <main className="work-report-page">
@@ -497,22 +525,39 @@ function WorkReport({
         <button className="secondary-button" onClick={onClose} type="button">
           Volver al ticket
         </button>
-        <button
-          className="primary-button"
-          onClick={() => window.print()}
-          type="button"
-        >
-          Imprimir o guardar como PDF
-        </button>
+        <div className="work-report-export-actions">
+          <a
+            className="primary-button"
+            href={mailtoHref}
+            title={
+              customerEmail
+                ? `Enviar a ${customerEmail}`
+                : "El cliente no tiene correo registrado; podrás introducirlo"
+            }
+          >
+            <Mail size={15} aria-hidden="true" />
+            Enviar por correo
+          </a>
+          <button
+            className="primary-button"
+            onClick={() => window.print()}
+            type="button"
+          >
+            Imprimir o guardar como PDF
+          </button>
+        </div>
       </div>
       <article className="work-report">
         <header className="work-report-header">
           <div className="work-report-brand">
             <span className="brand-mark">CS</span>
-            <span>Café Servicio</span>
+            <div>
+              <strong>Café Servicio</strong>
+              <span>Servicio técnico</span>
+            </div>
           </div>
           <div className="work-report-title">
-            <p className="eyebrow">PARTE DE TRABAJO</p>
+            <p className="eyebrow">PARTE DE INTERVENCIÓN</p>
             <h1>{ticket.reference}</h1>
             <p>
               Emitido el{" "}
@@ -524,21 +569,29 @@ function WorkReport({
           </div>
         </header>
 
-        <section className="work-report-status">
-          <span>Estado del ticket</span>
-          <StatusBadge status={ticket.status} />
-        </section>
-
         <section className="work-report-section">
-          <h2>Datos del servicio</h2>
+          <div className="work-report-section-heading">
+            <h2>Datos del servicio</h2>
+          </div>
           <dl className="work-report-data">
             <div>
               <dt>Cliente</dt>
               <dd>{customer?.name || "—"}</dd>
             </div>
             <div>
+              <dt>Persona de contacto</dt>
+              <dd>{customer?.contact_name || "—"}</dd>
+            </div>
+            <div>
               <dt>Dirección</dt>
               <dd>{ticket.address || "—"}</dd>
+            </div>
+            <div>
+              <dt>Contacto</dt>
+              <dd>
+                {[customer?.phone, customer?.email].filter(Boolean).join(" · ") ||
+                  "—"}
+              </dd>
             </div>
             <div className="work-report-data-wide">
               <dt>Solicitud</dt>
@@ -564,52 +617,112 @@ function WorkReport({
         </section>
 
         <section className="work-report-section">
-          <h2>Actuaciones realizadas</h2>
-          {reportableUpdates.length === 0 ? (
+          <div className="work-report-section-heading">
+            <h2>Última actuación realizada</h2>
+          </div>
+          {!latestUpdate ? (
             <p className="work-report-empty">
               No hay actuaciones de trabajo registradas.
             </p>
           ) : (
-            <ol className="work-report-activity-list">
-              {reportableUpdates.map((update) => (
-                <li key={update.id}>
-                  <time dateTime={update.created_at}>
-                    {new Date(update.created_at).toLocaleString("es-ES", {
-                      dateStyle: "medium",
-                      timeStyle: "short",
-                      timeZone: "Europe/Madrid",
-                    })}
-                  </time>
-                  {update.work_performed && (
-                    <p>
-                      <strong>Trabajo realizado</strong>
-                      {update.work_performed}
-                    </p>
-                  )}
-                  {update.parts_used && (
-                    <p>
-                      <strong>Piezas utilizadas</strong>
-                      {update.parts_used}
-                    </p>
-                  )}
-                  {update.outcome && (
-                    <p>
-                      <strong>Resultado</strong>
-                      {update.outcome}
-                    </p>
-                  )}
-                </li>
-              ))}
-            </ol>
+            <div className="work-report-activity">
+              <time dateTime={latestUpdate.created_at}>
+                {new Date(latestUpdate.created_at).toLocaleString("es-ES", {
+                  dateStyle: "long",
+                  timeStyle: "short",
+                  timeZone: "Europe/Madrid",
+                })}
+              </time>
+              {latestUpdate.work_performed && (
+                <p>
+                  <strong>Trabajo realizado</strong>
+                  {latestUpdate.work_performed}
+                </p>
+              )}
+              {latestUpdate.parts_used && (
+                <p>
+                  <strong>Piezas utilizadas</strong>
+                  {latestUpdate.parts_used}
+                </p>
+              )}
+              {latestUpdate.outcome && (
+                <p>
+                  <strong>Resultado</strong>
+                  {latestUpdate.outcome}
+                </p>
+              )}
+              {latestPhotos.length > 0 && (
+                <div className="work-report-evidence">
+                  <strong>Fotos justificativas</strong>
+                  <div className="work-report-photo-grid">
+                    {latestPhotos.map((photo) => (
+                      <Image
+                        alt={photo.file_name}
+                        height={320}
+                        key={photo.id}
+                        src={photo.url}
+                        unoptimized
+                        width={480}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+              {(latestUpdate.signer_name || latestSignatures.length > 0) && (
+                <div className="work-report-signature">
+                  <div>
+                    <strong>Conformidad del cliente</strong>
+                    <span>
+                      {latestUpdate.signer_name ||
+                        "Persona que firma no identificada"}
+                    </span>
+                  </div>
+                  {latestSignatures.map((signature) => (
+                    <Image
+                      alt={`Firma de ${latestUpdate.signer_name || "la persona que firma"}`}
+                      height={110}
+                      key={signature.id}
+                      src={signature.url}
+                      unoptimized
+                      width={240}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
           )}
         </section>
 
-        {pendingReason && (
-          <section className="work-report-pending">
-            <h2>Motivo por el que queda pendiente</h2>
-            <p>{pendingReason}</p>
+        {unattachedPhotos.length > 0 && (
+          <section className="work-report-section">
+            <div className="work-report-section-heading">
+              <h2>Fotos adicionales</h2>
+            </div>
+            <div className="work-report-photo-grid">
+              {unattachedPhotos.map((photo) => (
+                <Image
+                  alt={photo.file_name}
+                  height={320}
+                  key={photo.id}
+                  src={photo.url}
+                  unoptimized
+                  width={480}
+                />
+              ))}
+            </div>
           </section>
         )}
+
+        {latestUpdate?.pending_reason && (
+          <section className="work-report-pending">
+            <h2>Información adicional</h2>
+            <p>{latestUpdate.pending_reason}</p>
+          </section>
+        )}
+
+        <footer className="work-report-footer">
+          Documento generado para el cliente · Café Servicio
+        </footer>
       </article>
     </main>
   );
